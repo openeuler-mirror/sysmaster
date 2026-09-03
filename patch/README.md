@@ -1,5 +1,7 @@
 # 此目录为补丁目录,主要应用于对依赖的修改
 
+简体中文 | [English](./README_EN.md)
+
 _注意: 执行vendor时,会将crate-io的源替换成本地vendor目录,如要恢复,请删除.cargo/config中相应的配置_
 
 ## 1. 制作补丁
