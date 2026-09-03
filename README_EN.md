@@ -1,5 +1,7 @@
 # sysMaster ([http://sysmaster.online](http://sysmaster.online))
 
+English | [简体中文](./README.md)
+
 ## Challenges
 
 PID 1 is a key system process and is responsible for system initialization and runtime service management. It faces the following challenges:

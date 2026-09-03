@@ -1,5 +1,7 @@
 # System Configuration and Files
 
+English | [简体中文](./README.md)
+
 ## Purpose
 
 This directory is used to store system configuration files and special files. These files are important for the normal operation and customized configuration of the system. By storing them in this directory, you can manage and maintain system configurations more easily.

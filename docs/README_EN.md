@@ -1,4 +1,6 @@
-This directory contains the source code for the mkdocs website.
+# This directory contains the source code for the mkdocs website
+
+English | [简体中文](./README.md)
 
 Local preview: Run `mkdocs serve` in the root directory.
 
