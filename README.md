@@ -1,5 +1,7 @@
 # sysMaster （[http://sysmaster.online](http://sysmaster.online)）
 
+简体中文 | [English](./README_EN.md)
+
 ## 挑战
 
 1 号进程处于系统关键位置，负责系统初始化和运行时服务管理，当前面临如下挑战：

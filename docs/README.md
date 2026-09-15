@@ -1,4 +1,6 @@
-本目录为mkdocs网页的源码目录.
+# 本目录为mkdocs网页的源码目录
+
+简体中文 | [English](./README_EN.md)
 
 本地预览: 根目录下执行`mkdocs serve`
 
