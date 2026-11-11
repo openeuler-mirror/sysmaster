@@ -14,7 +14,7 @@ As shown in the figure, sysMaster consists of three components:
 
 **Figure 1** sysMaster architecture
 
-![sysMaster](./figures/sysMaster.png)
+![sysMaster architecture: the 1+1+N layered design consisting of sysmaster-init, sysmaster-core, and sysmaster-exts](./figures/sysMaster.png)
 
 **sysmaster** and **devmaster** are the two main packages of sysMaster, which are responsible for service management and device management, respectively.
 
