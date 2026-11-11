@@ -1,3 +1,10 @@
+---
+description: 介绍 devmaster 设备管理组件的总体架构与核心功能，包括事件驱动、机制与策略分离以及 udev 生态兼容能力。
+keywords: [devmaster, 设备管理, udev, Linux, openEuler]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # devmaster简介
 
 设备管理器作为链接用户态软件与底层物理设备的桥梁，支撑着`lvm2`、`NetworkManager`等关键基础软件的运作。`devmaster`作为`sysMaster`的设备管理组件，一方面支撑`sysMaster`的快速启动以及用户态软件的生态兼容，另一方面通过对`Linux`生态下主流设备管理方案的现状和优劣进行了总结和思考，从而提供一种分层解耦、可扩展性强、面向通用 `OS`的设备管理能力。

@@ -1,3 +1,10 @@
+---
+description: Introduces the overall architecture and core functions of devmaster, including event-driven processing, mechanism-policy separation, and udev ecosystem compatibility.
+keywords: [devmaster, device management, udev, Linux, openEuler]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # Introduction to devmaster
 
 The device manager is a bridge between user-mode software and underlying physical devices, supporting the operation of key base software such as lvm2 and NetworkManager. As the device management component of sysMaster, devmaster supports quick startup of sysMaster and ecosystem compatibility of user-mode software. In addition, devmaster provides layered, decoupled, and scalable device management capabilities for common OSs based on the summary and contemplation of mainstream Linux device management solutions.

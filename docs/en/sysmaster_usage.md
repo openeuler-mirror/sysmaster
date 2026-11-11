@@ -1,3 +1,10 @@
+---
+description: Explains how to use sysmaster with examples, covering the types and composition of unit configuration files as well as starting, stopping, and checking services with sctl.
+keywords: [sysmaster, unit configuration, service unit, sctl, service management]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # Using sysmaster
 
 This section provides examples on how to use sysmaster, including:

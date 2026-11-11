@@ -1,3 +1,10 @@
+---
+description: 说明 devmaster 在虚拟机环境下的软硬件要求与安装部署流程，包括安装软件包、创建配置文件以及启动常驻进程等步骤。
+keywords: [devmaster, 安装部署, 虚拟机, 设备管理, openEuler]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # 安装与部署devmaster
 
 `devmaster`目前可应用于虚拟机环境，本章节介绍安装部署的规格约束以及操作流程。

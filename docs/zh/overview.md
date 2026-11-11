@@ -1,3 +1,11 @@
+---
+description: 介绍 sysMaster 超轻量高可靠服务管理程序集合的定位、1+1+N 整体架构与核心能力，帮助 openEuler 用户了解服务与设备管理组件的适用场景。
+keywords: [sysMaster, 服务管理, 设备管理, openEuler, 1号进程]
+changefreq: monthly
+date: 2025-08-04
+priority: 0.8
+---
+
 # 简介
 
 `sysMaster`是一套超轻量、高可靠的服务管理程序集合，是对`1`号进程的全新实现，旨在改进传统的`init`守护进程。它使用`Rust`编写，具有故障监测、秒级自愈和快速启动等能力，从而提升操作系统可靠性和业务可用度。
