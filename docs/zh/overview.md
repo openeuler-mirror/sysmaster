@@ -13,7 +13,7 @@
 
 **图1** sysMaster整体架构图
 
-![sysMaster](./figures/sysMaster.png)
+![sysMaster整体架构：由sysmaster-init、sysmaster-core与sysmaster-exts组成的1+1+N分层架构](./figures/sysMaster.png)
 
 `sysMaster`目前主要由`sysmaster`和`devmaster`两部分功能组成，其中`sysmaster`负责服务的管理，`devmaster`负责设备的管理，下面将对这两部分功能进行说明。
 
