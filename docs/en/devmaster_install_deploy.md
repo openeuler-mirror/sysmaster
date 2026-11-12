@@ -1,3 +1,10 @@
+---
+description: Describes the software and hardware requirements and procedure for installing and deploying devmaster in VM environments, covering package installation, configuration file creation, and daemon startup.
+keywords: [devmaster, installation, deployment, virtual machine, device management]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # Installing and Deploying devmaster
 
 Currently, devmaster can be used in the VM environment. This section describes the requirements and procedure of devmaster installation and deployment.

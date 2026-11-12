@@ -1,3 +1,10 @@
+---
+description: 介绍 sysmaster 在 Linux 服务管理中的定位与作用，并概览本指南涵盖的安装部署与特性使用内容。
+keywords: [sysmaster, 服务管理, Linux, openEuler]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # sysmaster简介
 
 在`Linux`中，有很多在后台运行的程序或进程，如`Web`服务器、数据库服务器、邮件服务器等。系统启动和运行过程中会启动和停止这些程序。`sysmaster`对此提供了高效的服务管理的命令及配置，确保系统正常工作。

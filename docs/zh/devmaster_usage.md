@@ -1,3 +1,10 @@
+---
+description: 介绍 devmaster 的使用方法，涵盖常驻进程配置、devctl 客户端工具、设备管理规则以及网卡配置与重命名。
+keywords: [devmaster, devctl, 设备规则, 网卡配置, 设备管理]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # 使用devmaster
 
 本章介绍`devmaster`的使用方法，包括常驻进程配置、客户端工具、规则使用说明和网卡配置。

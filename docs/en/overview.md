@@ -1,3 +1,11 @@
+---
+description: Introduces sysMaster, an ultra-lightweight and highly reliable service management suite, covering its 1+1+N architecture, core capabilities, and applicable scenarios for managing services and devices on openEuler.
+keywords: [sysMaster, service management, device management, openEuler, PID 1]
+changefreq: monthly
+date: 2025-08-04
+priority: 0.8
+---
+
 # Introduction
 
 sysMaster is a collection of ultra-lightweight and highly reliable service management programs. It provides an innovative implementation of PID 1 to replace the conventional init process. Written in Rust, sysMaster is equipped with fault monitoring, second-level self-recovery, and quick startup capabilities, which help improve OS reliability and service availability.

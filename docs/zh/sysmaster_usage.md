@@ -1,3 +1,10 @@
+---
+description: 通过创建 sshd 服务单元配置等实例介绍 sysmaster 的使用方法，涵盖单元配置文件的类型与构成以及服务的启动、停止和状态查看。
+keywords: [sysmaster, 服务单元, 配置文件, sctl, 服务管理]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # 使用sysmaster
 
 本章主要通过一些实例来带领用户初步使用`sysmaster`，例如：

@@ -1,3 +1,10 @@
+---
+description: 说明在容器和虚拟机场景下安装与部署 sysmaster 的软硬件要求与具体操作步骤。
+keywords: [sysmaster, 安装部署, 容器, 虚拟机, openEuler]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # 安装与部署sysmaster
 
 `sysmaster`可应用于容器和虚拟机，本文档将以`aarch64`系统为例说明如何在各场景下进行安装与部署。

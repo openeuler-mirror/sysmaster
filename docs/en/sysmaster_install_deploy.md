@@ -1,3 +1,10 @@
+---
+description: Describes the software and hardware requirements and detailed steps for installing and deploying sysmaster in container and VM scenarios.
+keywords: [sysmaster, installation, deployment, container, virtual machine]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # Installing and Deploying sysmaster
 
 sysmaster can be used in containers and VMs. This document uses the AArch64 architecture as an example to describe how to install and deploy sysmaster in both scenarios.

@@ -1,3 +1,10 @@
+---
+description: Describes how to use devmaster, covering daemon configuration, the devctl client tool, device management rules, and NIC configuration and renaming.
+keywords: [devmaster, devctl, device rules, NIC configuration, device management]
+changefreq: monthly
+date: 2025-08-04
+---
+
 # Using devmaster
 
 This section describes how to use devmaster, covering daemon configuration, client tool, rule usage, and NIC configuration.
