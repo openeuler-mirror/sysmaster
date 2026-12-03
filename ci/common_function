@@ -2,12 +2,12 @@
 # Common functions for CI scripts
 export rust_vendor="1.57.0"
 
-# Detect OS distribution and return OS ID
+# Detect OS distribution and return OS ID, normalized to lowercase
 detect_os() {
     if [[ -f /etc/os-release ]]; then
         # shellcheck source=/dev/null
         . /etc/os-release
-        echo "$ID"
+        echo "${ID,,}"
     else
         echo "unknown"
     fi
@@ -28,23 +28,24 @@ install_packages() {
         return 0
     fi
 
-    # Detect OS and install using appropriate package manager
-    local os_id
-    os_id=$(detect_os)
+    # Use Huawei Cloud mirror for openEuler repos when present (idempotent)
+    if grep -rqi 'repo.openeuler.org' /etc/yum.repos.d/ 2>/dev/null; then
+        sudo sed -i 's:repo.openeuler.org:repo.huaweicloud.com/openeuler:g' /etc/yum.repos.d/*.repo
+    fi
 
-    case "$os_id" in
-        fedora|rhel|centos)
-            sudo dnf install -y "${missing[@]}"
-            ;;
-        openeuler)
-            sudo sed -i 's:repo.openeuler.org:repo.huaweicloud.com/openeuler:g' /etc/yum.repos.d/*.repo
-            sudo yum install --refresh -y "${missing[@]}"
-            ;;
-        *)
-            echo "Error: Unsupported distribution: $os_id" >&2
-            return 1
-            ;;
-    esac
+    # Install with the first available package manager
+    if command -v dnf &>/dev/null; then
+        sudo dnf install -y "${missing[@]}"
+    elif command -v yum &>/dev/null; then
+        sudo yum install --refresh -y "${missing[@]}"
+    elif command -v zypper &>/dev/null; then
+        sudo zypper --non-interactive install "${missing[@]}"
+    elif command -v apt-get &>/dev/null; then
+        sudo apt-get update && sudo apt-get install -y "${missing[@]}"
+    else
+        echo "Error: No supported package manager found (dnf/yum/zypper/apt-get)" >&2
+        return 1
+    fi
 }
 
 # Test multiple URLs and return the fastest one
@@ -79,6 +80,50 @@ test_fasturl() {
 
     echo "$fastest_source"
     set -e
+}
+
+# Probe candidate git repository URLs with a real git operation and echo
+# the first one that responds. HTTP latency cannot tell a live git repo
+# from a 404 page: shut-down mirrors (e.g. the USTC crates.io-index git
+# tree) still answer pings and break cargo fetch in CI.
+probe_git_urls() {
+    local url
+    for url in "$@"; do
+        echo "==> Probing git source: $url" >&2
+        if GIT_TERMINAL_PROMPT=0 timeout 60 git ls-remote "$url" &>/dev/null; then
+            echo "$url"
+            return 0
+        fi
+        echo "==> git probe failed for '$url', trying next source..." >&2
+    done
+    return 1
+}
+
+# Set up the bindgen environment: pin the libclang load path and pass an
+# explicit clang target. bindgen only passes --target to clang for cross
+# builds; on host builds the libclang default is used, and the distro
+# clang-12 libclang exposes a 32-bit target layout (pointer width 4, no
+# __x86_64__ macro), making kmod-sys die on the absent gnu/stubs-32.h and
+# a pointer-width assert. Prefer the healthy libclang fetched by 00-pre.sh
+# from PyPI (see ci/00-pre.sh); fall back to the system directory.
+export_bindgen_target() {
+    local triple
+    triple=$(rustc -vV 2>/dev/null | sed -n 's/^host: //p')
+    if [[ -n "$triple" ]]; then
+        export BINDGEN_EXTRA_CLANG_ARGS="--target=$triple"
+        echo "==> bindgen clang target set to $triple"
+    fi
+    if [[ -z "${LIBCLANG_PATH:-}" ]]; then
+        if [[ -f "$HOME/libclang-bin/libclang.so" ]]; then
+            export LIBCLANG_PATH="$HOME/libclang-bin"
+            echo "==> bindgen libclang pinned to PyPI wheel at $LIBCLANG_PATH"
+        elif [[ -d /usr/lib64 ]]; then
+            export LIBCLANG_PATH="/usr/lib64"
+            echo "==> bindgen libclang search pinned to $LIBCLANG_PATH"
+        fi
+    fi
+    ls -l "${LIBCLANG_PATH:-/usr/lib64}"/libclang.so* 2>/dev/null ||
+        echo "==> warning: no libclang.so found in ${LIBCLANG_PATH:-/usr/lib64}" >&2
 }
 
 # Check for Chinese characters in Rust source files

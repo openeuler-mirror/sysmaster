@@ -416,7 +416,7 @@ impl Plugin {
                             for item in (*pathdir).iter() {
                                 let old_libdir = PathBuf::from(item);
                                 if old_libdir == new_libdir {
-                                    log::info!("update_library_path [{}] is already  in  the variable of libaray load path ", item);
+                                    log::info!("update_library_path [{}] is already  in  the variable of library load path ", item);
                                     _tmp_flag = true;
                                     break;
                                 }

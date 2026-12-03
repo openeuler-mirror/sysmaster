@@ -2115,7 +2115,7 @@ mod tests {
     use super::*;
     use crate::rules::rules_load::tests::create_tmp_file;
     use crate::rules::FormatSubstitutionType;
-    use device::utils::LoopDev;
+    use device::utils::{loop_device_unavailable, LoopDev};
     use log::{init_log, Level};
 
     #[test]
@@ -3076,6 +3076,10 @@ GOOD=LUCK",
         //     );
         // })
         // .is_err());
+
+        if loop_device_unavailable() {
+            return;
+        }
 
         match LoopDev::new("/tmp/test_apply_rules", 1024 * 1024 * 10) {
             Ok(lo) => {

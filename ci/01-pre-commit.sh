@@ -36,6 +36,9 @@ contains_chinese
 # Ensure PATH includes user local bin for pre-commit
 export PATH="$HOME/.local/bin:$PATH"
 
+# Ensure bindgen parses headers with the correct target (see common_function)
+export_bindgen_target
+
 # Run cargo check
 echo "==> Running cargo check..."
 cargo check

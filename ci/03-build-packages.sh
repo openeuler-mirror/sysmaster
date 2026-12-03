@@ -9,6 +9,9 @@ source "$SCRIPT_DIR/common_function"
 # Install jq if not already installed
 install_packages "jq"
 
+# Ensure bindgen parses headers with the correct target (see common_function)
+export_bindgen_target
+
 echo "==> Building all packages individually..."
 
 # Get list of all packages in workspace

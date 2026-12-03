@@ -48,7 +48,7 @@ date: 2025-08-04
 
     > [!NOTE]说明
     > `devmaster`需要以`root`权限启动，并且不能和`udev`同时处于运行状态，启动`devmaster`前需要停止`udev`服务。
-   
+
     要停止`udev`服务，`sysmaster`启动环境下，执行以下命令：
 
     ```shell
