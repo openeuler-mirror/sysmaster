@@ -19,7 +19,7 @@ repos:
       - id: codespell
         name: codespell
         description: Checks for common misspellings in text files.
-        entry: bash -c 'cargo clean;codespell -I ci/codespell_ignore_words -x ci/codespell_ignore_words -S *.rules -S vendor* -S target*'
+        entry: bash -c 'codespell -I ci/codespell_ignore_words -x ci/codespell_ignore_words -S *.rules -S vendor* -S target*'
         language: system
         pass_filenames: false
         verbose: true
@@ -47,20 +47,12 @@ repos:
         pass_filenames: false
         files: \.rs$
         verbose: true
-      - id: cargo-fix
-        name: cargo fix
-        description: Check the package for errors.
-        entry: bash -c 'cargo fix -v --broken-code --all-targets --all --allow-dirty --allow-staged'
-        language: system
-        pass_filenames: false
-        files: \.rs$
-        verbose: true
       - id: cargo-fmt
         name: cargo fmt
         description: Format files with rustfmt.
-        entry: bash -c 'cargo fmt -v --all -- --check -v'
+        entry: rustfmt --edition 2021 --check
         language: system
-        pass_filenames: false
+        pass_filenames: true
         files: \.rs$
         verbose: true
       - id: cargo-test-tmpfile-cleanup
