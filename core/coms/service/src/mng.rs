@@ -19,8 +19,8 @@ use super::rentry::{
 use super::spawn::ServiceSpawn;
 use crate::monitor::ServiceMonitor;
 use crate::rentry::{ExitStatus, NotifyAccess};
+use basic::process;
 use basic::{do_entry_log, IN_SET};
-use basic::{fs, process};
 use core::error::*;
 use core::exec::{ExecCommand, ExecContext, ExecFlag, ExecFlags, PreserveMode};
 use core::rel::ReStation;
@@ -36,6 +36,10 @@ use nix::unistd::Pid;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::fs::OpenOptions;
+use std::io::{BufRead, BufReader};
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::prelude::RawFd;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
@@ -1037,14 +1041,29 @@ impl ServiceMng {
         };
 
         let pid_file_path = pid_file.as_path();
-        if !pid_file_path.exists() || !pid_file_path.is_file() {
+        // The pid file is opened with O_NOFOLLOW and kept open: both the pid and
+        // the file owner are taken from the same fd, so the file cannot be
+        // swapped between the two steps, and a pid file replaced by a symlink
+        // to a root-owned file cannot sneak past the owner check.
+        let pid_file_handle = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOCTTY | libc::O_CLOEXEC | libc::O_NOFOLLOW)
+            .open(pid_file_path)
+            .map_err(|_e| Error::NotFound {
+                what: "pid file is not a regular file or not exist".to_string(),
+            })?;
+        let pid_file_meta = pid_file_handle.metadata().map_err(|_e| Error::NotFound {
+            what: "stat the pid file failed".to_string(),
+        })?;
+        if !pid_file_meta.file_type().is_file() {
             return Err(Error::NotFound {
-                what: "pid file is not a file or not exist".to_string(),
+                what: "pid file is not a regular file".to_string(),
             });
         }
 
-        let pid = match fs::read_first_line(pid_file_path) {
-            Ok(line) => line.trim().parse::<i32>(),
+        let mut first_line = String::new();
+        let pid = match BufReader::new(&pid_file_handle).read_line(&mut first_line) {
+            Ok(_) => first_line.trim().parse::<i32>(),
             Err(e) => {
                 return Err(Error::Parse {
                     source: Box::new(e),
@@ -1068,7 +1087,13 @@ impl ServiceMng {
             return Ok(false);
         }
 
-        self.valid_main_pid(pid)?;
+        let valid = self.valid_main_pid(pid)?;
+        if !valid && !pid_file_owned_by_root(&pid_file_meta) {
+            return Err(Error::Other {
+                msg: "new main pid does not belong to service, and pid file is not owned by root"
+                    .to_string(),
+            });
+        }
 
         self.pid.unwatch_main();
         self.pid.set_main(pid).map_err(|_e| Error::Other {
@@ -1106,6 +1131,13 @@ impl ServiceMng {
             .same_unit_with_pid(&self.comm.get_owner_id(), pid)
         {
             return Ok(true);
+        }
+
+        if let Some(unit) = self.comm.owner() {
+            let cg_path = unit.cg_path();
+            if !cg_path.as_os_str().is_empty() && cgroup::cg_get_pids(&cg_path).contains(&pid) {
+                return Ok(true);
+            }
         }
 
         Ok(false)
@@ -1762,7 +1794,7 @@ impl ServiceMng {
                 if Some(main_pid) != self.pid.main() {
                     let valid = self.valid_main_pid(main_pid)?;
 
-                    if ucred.pid() == 0 || valid {
+                    if ucred.pid() == 0 || ucred.uid() == 0 || valid {
                         let _ = self.pid.set_main(main_pid);
                         self.comm
                             .um()
@@ -2512,6 +2544,10 @@ impl Source for ServiceMonitorData {
     }
 }
 
+fn pid_file_owned_by_root(metadata: &std::fs::Metadata) -> bool {
+    metadata.file_type().is_file() && metadata.uid() == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::{RunningData, ServiceMng};
@@ -2520,6 +2556,9 @@ mod tests {
     use std::{collections::HashMap, rc::Rc};
 
     use libtests::get_project_root;
+    use nix::unistd::{geteuid, Pid, Uid};
+    use std::path::Path;
+    use std::process::Command;
 
     struct UmIfD;
     impl UmIf for UmIfD {}
@@ -2593,5 +2632,126 @@ mod tests {
 
         assert!(rt.armd_watchdog());
         assert_eq!(rt.watchdog().time(), 15);
+    }
+
+    const TEST_PID_FILE: &str = "/tmp/sysmaster-pidfile-test.pid";
+
+    fn create_mng_with_pidfile() -> Rc<ServiceMng> {
+        let mut file_path = get_project_root().unwrap();
+        file_path.push("tests/test_units/config-pidfile.service");
+        let paths = vec![file_path];
+
+        let comm = Rc::new(ServiceUnitComm::new());
+        comm.attach_um(Rc::new(UmIfD));
+
+        let config = Rc::new(ServiceConfig::new(&comm));
+        let context = Rc::new(ExecContext::new());
+
+        let result = config.load(paths, "config-pidfile.service", false);
+        assert!(result.is_ok());
+
+        let rt = Rc::new(RunningData::new(&comm));
+        let mng = Rc::new(ServiceMng::new(&comm, &config, &rt, &context));
+        rt.attach_mng(mng.clone());
+        mng
+    }
+
+    fn write_test_pid_file(content: i32) {
+        std::fs::write(TEST_PID_FILE, format!("{}\n", content)).unwrap();
+    }
+
+    fn chown_unprivileged(path: &Path) {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        if geteuid() != Uid::from_raw(0) {
+            return;
+        }
+        let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+        let ret = unsafe { libc::chown(c_path.as_ptr(), 1, 1) };
+        assert_eq!(ret, 0);
+    }
+
+    #[test]
+    fn test_load_pid_file_reject_external_pid_untrusted() {
+        let _ = std::fs::remove_file(TEST_PID_FILE);
+        let mng = create_mng_with_pidfile();
+        let mut child = Command::new("sleep").arg("300").spawn().unwrap();
+
+        write_test_pid_file(child.id() as i32);
+        chown_unprivileged(Path::new(TEST_PID_FILE));
+
+        let ret = mng.load_pid_file();
+
+        assert!(ret.is_err());
+        assert_eq!(mng.pid.main(), None);
+
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_file(TEST_PID_FILE);
+    }
+
+    #[test]
+    fn test_load_pid_file_accept_external_pid_owned_by_root() {
+        let _ = std::fs::remove_file(TEST_PID_FILE);
+        if geteuid() != Uid::from_raw(0) {
+            return;
+        }
+        let mng = create_mng_with_pidfile();
+        let mut child = Command::new("sleep").arg("300").spawn().unwrap();
+
+        write_test_pid_file(child.id() as i32);
+
+        let ret = mng.load_pid_file();
+
+        assert!(ret.is_ok());
+        assert!(ret.unwrap());
+        assert_eq!(mng.pid.main(), Some(Pid::from_raw(child.id() as i32)));
+
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_file(TEST_PID_FILE);
+    }
+
+    #[test]
+    fn test_load_pid_file_reject_symlink_pid_file() {
+        let _ = std::fs::remove_file(TEST_PID_FILE);
+        let mng = create_mng_with_pidfile();
+        let mut child = Command::new("sleep").arg("300").spawn().unwrap();
+
+        let target = format!("{}.target", TEST_PID_FILE);
+        std::fs::write(&target, format!("{}\n", child.id())).unwrap();
+        std::os::unix::fs::symlink(&target, TEST_PID_FILE).unwrap();
+
+        let ret = mng.load_pid_file();
+
+        assert!(ret.is_err());
+        assert_eq!(mng.pid.main(), None);
+
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_file(TEST_PID_FILE);
+        let _ = std::fs::remove_file(&target);
+    }
+
+    #[test]
+    fn test_load_pid_file_pid_unchanged() {
+        let _ = std::fs::remove_file(TEST_PID_FILE);
+        let mng = create_mng_with_pidfile();
+        let mut child = Command::new("sleep").arg("300").spawn().unwrap();
+
+        let pid = Pid::from_raw(child.id() as i32);
+        assert!(mng.pid.set_main(pid).is_ok());
+        write_test_pid_file(child.id() as i32);
+
+        let ret = mng.load_pid_file();
+
+        assert!(ret.is_ok());
+        assert!(!ret.unwrap());
+        assert_eq!(mng.pid.main(), Some(pid));
+
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_file(TEST_PID_FILE);
     }
 }

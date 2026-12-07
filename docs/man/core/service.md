@@ -13,7 +13,7 @@ service服务的类型，当前支持`simple`、`forking`、`oneshot`、`notify`
 
 `notify`： 此服务需要主进程通过sd_notify发送通知消息，当前支持的notify消息包括`MAINPID=`、`ERRNO=`、`STOPPING=1`、`WATCHDOG=`、`WATCHDOG_USEC`。
 
-    `MAINPID=`：通过此消息接受主服务进程的pid。
+    `MAINPID=`：通过此消息接受主服务进程的pid。仅当pid属于本服务（位于本服务的cgroup中），或消息发送者为特权进程（uid为0）时接受，否则拒绝。
     `ERRNO=`：接受主服务进程的错误码。
     `STOPPING=1`：当参数为1时，且当前服务在Running状态则停止当前服务。
     `WATCHDOG=`：当参数为1时，则启动watchdog的定时器，当参数为trigger时，则服务进程StopWatchdog状态。
@@ -43,6 +43,8 @@ service服务的类型，当前支持`simple`、`forking`、`oneshot`、`notify`
 ## PIDFile
 
 当Type类型为`forking`时使用，用于获取主服务进程的pid。
+
+仅当PIDFile中记录的pid属于本服务（位于本服务的cgroup中）时采纳；当pid位于本服务的cgroup之外时，仅当PIDFile文件的属主为root时采纳，否则拒绝，以避免以root权限对任意进程发送信号。PIDFile必须是普通文件，路径为符号链接时将被拒绝。
 
 ## RemainAfterExit
 
