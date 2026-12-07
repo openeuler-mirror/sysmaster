@@ -2959,12 +2959,74 @@ mod tests {
     use std::panic::catch_unwind;
 
     #[cfg(feature = "loopdev")]
-    use crate::utils::LoopDev;
+    use crate::utils::{loop_device_unavailable, LoopDev};
 
     fn compare(dev1: &Device, dev2: &Device) -> bool {
         let syspath_1 = dev1.get_syspath().unwrap();
         let syspath_2 = dev2.get_syspath().unwrap();
         syspath_1 == syspath_2
+    }
+
+    fn device_is_watchdog(device: &Device) -> bool {
+        if device
+            .get_subsystem()
+            .map(|subsystem| subsystem == "watchdog")
+            .unwrap_or(false)
+        {
+            return true;
+        }
+
+        device
+            .get_devname()
+            .map(|devname| devname.starts_with("/dev/watchdog"))
+            .unwrap_or(false)
+    }
+
+    fn block_device_in_use(device: &Device) -> bool {
+        let mut devnums = HashSet::new();
+        if let Ok(mountinfo) = fs::read_to_string("/proc/self/mountinfo") {
+            for line in mountinfo.lines() {
+                if let Some(devnum) = line.split_whitespace().nth(2) {
+                    devnums.insert(devnum.to_string());
+                }
+            }
+        }
+        if let Ok(swaps) = fs::read_to_string("/proc/swaps") {
+            for line in swaps.lines().skip(1) {
+                if let Some(path) = line.split_whitespace().next() {
+                    if let Ok(st) = nix::sys::stat::stat(path) {
+                        devnums.insert(format!("{}:{}", major(st.st_rdev), minor(st.st_rdev)));
+                    }
+                }
+            }
+        }
+
+        let devnum_busy = |dev: &Device| {
+            dev.get_devnum()
+                .map(|devnum| devnums.contains(&format!("{}:{}", major(devnum), minor(devnum))))
+                .unwrap_or(false)
+        };
+        let holders_busy = |dev: &Device| {
+            dev.get_syspath()
+                .map(|syspath| {
+                    fs::read_dir(format!("{}/holders", syspath))
+                        .map(|entries| entries.count() > 0)
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false)
+        };
+
+        if devnum_busy(device) || holders_busy(device) {
+            return true;
+        }
+
+        for (_, child) in &device.child_iter() {
+            if devnum_busy(child) || holders_busy(child) {
+                return true;
+            }
+        }
+
+        false
     }
 
     /// test a single device
@@ -3200,35 +3262,50 @@ mod tests {
 
         match device.get_devname() {
             Ok(devname) => {
-                let st = nix::sys::stat::stat(devname.as_str()).unwrap();
-                let uid = st.st_uid;
-                let gid = st.st_gid;
-                let mode = st.st_mode;
+                /* The /dev node of an enumerated device may be absent in
+                 * containerized environments (e.g. CI agents in k8s pods
+                 * enumerate host devices via /sys, while /dev only holds a
+                 * minimal node set), so skip the devnode checks when the
+                 * node does not exist. */
+                match nix::sys::stat::stat(devname.as_str()) {
+                    Ok(st) => {
+                        let uid = st.st_uid;
+                        let gid = st.st_gid;
+                        let mode = st.st_mode;
 
-                match device.get_devnode_uid() {
-                    Ok(dev_uid) => {
-                        assert_eq!(uid, dev_uid.as_raw());
+                        match device.get_devnode_uid() {
+                            Ok(dev_uid) => {
+                                assert_eq!(uid, dev_uid.as_raw());
+                            }
+                            Err(e) => {
+                                assert!(IN_SET!(e.get_errno(), nix::errno::Errno::ENOENT));
+                            }
+                        }
+
+                        match device.get_devnode_gid() {
+                            Ok(dev_gid) => {
+                                assert_eq!(gid, dev_gid.as_raw());
+                            }
+                            Err(e) => {
+                                assert!(IN_SET!(e.get_errno(), nix::errno::Errno::ENOENT));
+                            }
+                        }
+
+                        match device.get_devnode_mode() {
+                            Ok(dev_mode) => {
+                                assert_eq!(mode & 0o777, dev_mode);
+                            }
+                            Err(e) => {
+                                assert!(IN_SET!(e.get_errno(), nix::errno::Errno::ENOENT));
+                            }
+                        }
                     }
                     Err(e) => {
-                        assert!(IN_SET!(e.get_errno(), nix::errno::Errno::ENOENT));
-                    }
-                }
-
-                match device.get_devnode_gid() {
-                    Ok(dev_gid) => {
-                        assert_eq!(gid, dev_gid.as_raw());
-                    }
-                    Err(e) => {
-                        assert!(IN_SET!(e.get_errno(), nix::errno::Errno::ENOENT));
-                    }
-                }
-
-                match device.get_devnode_mode() {
-                    Ok(dev_mode) => {
-                        assert_eq!(mode & 0o777, dev_mode);
-                    }
-                    Err(e) => {
-                        assert!(IN_SET!(e.get_errno(), nix::errno::Errno::ENOENT));
+                        println!(
+                            "skip devnode checks for '{}': node absent from /dev",
+                            devname
+                        );
+                        assert_eq!(e, nix::Error::ENOENT);
                     }
                 }
             }
@@ -3317,10 +3394,19 @@ mod tests {
         let _ = unlink(format!("/tmp/devmaster/data/{}", db).as_str());
 
         /* Test open device node. */
-        let _ = device.open(OFlag::O_RDONLY);
-        let _ = device.open(OFlag::O_WRONLY);
-        let _ = device.open(OFlag::O_RDWR);
-        let _ = device.open(OFlag::O_EXCL);
+        if !device_is_watchdog(&device) {
+            let _ = device.open(OFlag::O_RDONLY);
+
+            let skip_write_opens = device
+                .get_subsystem()
+                .map(|subsystem| subsystem == "block" && block_device_in_use(&device))
+                .unwrap_or(false);
+            if !skip_write_opens {
+                let _ = device.open(OFlag::O_WRONLY);
+                let _ = device.open(OFlag::O_RDWR);
+                let _ = device.open(OFlag::O_EXCL);
+            }
+        }
 
         /* Cover exceptional code branches. */
         let _ = device.tag_iter();
@@ -3342,6 +3428,10 @@ mod tests {
     /// test whether Device::from_mode_and_devnum can create Device instance normally
     #[test]
     fn test_from_mode_and_devnum() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             let devnum = dev.get_devnum()?;
@@ -3368,6 +3458,10 @@ mod tests {
     /// test whether Device::from_devname can create Device instance normally
     #[test]
     fn test_from_devname() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             let devname = dev.get_devname()?;
@@ -3391,6 +3485,10 @@ mod tests {
     /// test whether Device::set_sysattr_value can work normally
     #[test]
     fn test_set_sysattr_value() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             dev.set_sysattr_value("uevent", Some("change"))
@@ -3405,6 +3503,10 @@ mod tests {
     /// test device tag iterator
     #[test]
     fn test_device_tag_iterator() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             dev.add_tag("test_tag", true);
@@ -3429,6 +3531,10 @@ mod tests {
     /// test device property iterator
     #[test]
     fn test_device_property_iterator() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             dev.add_property("A", "B")?;
@@ -3509,6 +3615,10 @@ mod tests {
 
     #[test]
     fn test_update_db() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             dev.add_devlinks("test1 test2")?;
@@ -3533,6 +3643,10 @@ mod tests {
 
     #[test]
     fn test_update_tag() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             dev.set_usec_initialized(1000);
@@ -3575,6 +3689,10 @@ mod tests {
 
     #[test]
     fn test_read_all_sysattrs() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             dev.read_all_sysattrs().unwrap();
@@ -3596,6 +3714,10 @@ mod tests {
 
     #[test]
     fn test_enumerate_children() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             dev.enumerate_children().unwrap();
@@ -3644,6 +3766,10 @@ mod tests {
 
     #[test]
     fn test_add_devlink() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             let s1 = dev.get_syspath().unwrap();
@@ -3662,6 +3788,10 @@ mod tests {
 
     #[test]
     fn test_from() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         #[inline]
         fn inner_test(dev: &mut Device) -> Result<(), Error> {
             let syspath = dev.get_syspath().unwrap();

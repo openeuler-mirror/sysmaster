@@ -1,6 +1,6 @@
 fail_fast: true
 repos:
-  - repo: "https://github.com/pre-commit/pre-commit-hooks.git"
+  - repo: "https://gitcode.com/gh_mirrors/pr/pre-commit-hooks.git"
     rev: v4.4.0
     hooks:
       - id: check-added-large-files

@@ -112,6 +112,30 @@ pub(crate) fn readlink_value<P: AsRef<Path> + Debug>(path: P) -> Result<String, 
     Ok(abs_path.file_name().unwrap().to_str().unwrap().to_string())
 }
 
+/// Check whether loop devices are unavailable in the current environment.
+///
+/// Containerized CI agents (e.g. k8s pods) usually provide a minimal `/dev`
+/// which contains no `/dev/loop-control`, thus no loop device can be created
+/// there. Loop-device based tests call this function first and skip
+/// themselves instead of reporting failures.
+///
+/// # Returns
+///
+/// `true` if loop devices are unavailable and the skip reason has been
+/// printed; `false` if loop devices can be used.
+#[cfg(feature = "loopdev")]
+pub fn loop_device_unavailable() -> bool {
+    if !Path::new("/dev/loop-control").exists() {
+        println!(
+            "skip: /dev/loop-control is absent, loop devices are unavailable \
+             (e.g. minimal /dev in containerized CI environments)"
+        );
+        return true;
+    }
+
+    false
+}
+
 /// loop device
 #[cfg(feature = "loopdev")]
 pub struct LoopDev {

@@ -13,7 +13,7 @@
 //! Hardware watchdog
 use std::cmp::min;
 use std::fs::{File, OpenOptions};
-use std::io::{self, Error, ErrorKind, Result};
+use std::io::{self, Error, ErrorKind, Result, Write};
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::time::{Duration, Instant};
 
@@ -152,6 +152,9 @@ impl Drop for HardwareWatchdog {
         if let Err(e) = self.close() {
             println!("HardwareWatchdog drop close err: {}", e);
         }
+        if let Some(file) = self.file.as_mut() {
+            let _ = file.write_all(b"V");
+        }
     }
 }
 
@@ -251,6 +254,19 @@ mod tests {
         Path::new(WATCHDOG_PATH).exists()
     }
 
+    fn real_watchdog_tests_enabled() -> bool {
+        if let Ok(value) = std::env::var("SYSMASTER_WATCHDOG_HW_TEST") {
+            if value != "0" {
+                return true;
+            }
+        }
+        println!(
+            "skip: unit tests must not arm the real hardware watchdog, set \
+             SYSMASTER_WATCHDOG_HW_TEST=1 to run them against /dev/watchdog0"
+        );
+        false
+    }
+
     #[test]
     fn test_errno_is_not_supported() {
         assert!(errno_is_not_supported(Errno::ENOTTY));
@@ -258,7 +274,7 @@ mod tests {
 
     #[test]
     fn test_feed() {
-        if !has_watchdog0() {
+        if !has_watchdog0() || !real_watchdog_tests_enabled() {
             return;
         }
         if !nix::unistd::getuid().is_root() {
@@ -272,7 +288,7 @@ mod tests {
 
     #[test]
     fn test_close() {
-        if !has_watchdog0() {
+        if !has_watchdog0() || !real_watchdog_tests_enabled() {
             return;
         }
         if !nix::unistd::getuid().is_root() {
@@ -286,7 +302,7 @@ mod tests {
 
     #[test]
     fn test_config() {
-        if !has_watchdog0() {
+        if !has_watchdog0() || !real_watchdog_tests_enabled() {
             return;
         }
         if !nix::unistd::getuid().is_root() {

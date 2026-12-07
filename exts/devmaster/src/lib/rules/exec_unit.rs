@@ -987,6 +987,10 @@ mod test {
 
     #[test]
     fn test_update_devnode() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         if let Err(e) = LoopDev::inner_process(
             "/tmp/test_update_devnode_tmpfile",
             1024 * 1024 * 10,
@@ -1085,6 +1089,18 @@ mod test {
 
     #[test]
     fn test_subst_format() {
+        let dev = Rc::new(Device::from_subsystem_sysname("net", "lo").unwrap());
+        let unit = ExecuteUnitData::new(dev);
+        assert_eq!(
+            unit.subst_format(FormatSubstitutionType::Name, None)
+                .unwrap(),
+            "lo".to_string()
+        );
+
+        if loop_device_unavailable() {
+            return;
+        }
+
         if let Err(e) =
             LoopDev::inner_process("/tmp/test_subst_format_tmpfile", 1024 * 1024 * 10, |dev| {
                 let dev = Rc::new(dev.shallow_clone().unwrap());
@@ -1214,13 +1230,5 @@ mod test {
         {
             assert!(e.is_errno(nix::Error::EACCES) || e.is_errno(nix::Error::EBUSY));
         }
-
-        let dev = Rc::new(Device::from_subsystem_sysname("net", "lo").unwrap());
-        let unit = ExecuteUnitData::new(dev);
-        assert_eq!(
-            unit.subst_format(FormatSubstitutionType::Name, None)
-                .unwrap(),
-            "lo".to_string()
-        );
     }
 }

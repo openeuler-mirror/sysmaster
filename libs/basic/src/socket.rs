@@ -118,7 +118,7 @@ pub fn set_receive_buffer(fd: RawFd, v: usize) -> Result<()> {
     // The kernel has limitations of receive buffer, so we need to check if the size v was set.
     match socket::getsockopt(fd, sockopt::RcvBuf) {
         Ok(value) => {
-            /* Ops, the walue didn't set successfully, we can try to set with RcvBufForce.
+            /* Ops, the value didn't set successfully, we can try to set with RcvBufForce.
              *  By the way, the kernel doubles the value in the setsockopt, so we check that
              *  with 2 * v.
              */
@@ -164,7 +164,7 @@ pub fn set_send_buffer(fd: RawFd, v: usize) -> Result<()> {
     // The kernel has limitations of send buffer, so we need to check if the size v was set.
     match socket::getsockopt(fd, sockopt::SndBuf) {
         Ok(value) => {
-            /* Ops, the walue didn't set successfully, we can try to set with SndBufForce.
+            /* Ops, the value didn't set successfully, we can try to set with SndBufForce.
              *  By the way, the kernel doubles the value in the setsockopt, so we check that
              *  with 2 * v.
              */

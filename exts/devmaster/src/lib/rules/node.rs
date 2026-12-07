@@ -680,12 +680,16 @@ mod test {
     use super::*;
     use basic::fs::{is_symlink, touch_file};
     use device::device_enumerator::*;
-    use device::utils::LoopDev;
+    use device::utils::{loop_device_unavailable, LoopDev};
     use nix::unistd::unlink;
     use std::fs::{self, read_link, remove_dir, remove_dir_all, remove_file};
 
     #[test]
     fn test_update_node() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         match LoopDev::new("/tmp/test_update_node", 1024 * 1024 * 10) {
             Ok(lodev) => {
                 let dev_path = lodev
@@ -758,6 +762,10 @@ mod test {
 
     #[test]
     fn test_update_prior_dir() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         match LoopDev::new("/tmp/test_update_prior_dir", 1024 * 1024 * 10) {
             Ok(lodev) => {
                 let dev =
@@ -814,6 +822,10 @@ mod test {
 
     #[test]
     fn test_prior_dir_read_one() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         if let Err(e) =
             LoopDev::inner_process("/tmp/test_prior_dir_read_one", 1024 * 1024 * 10, |dev| {
                 let devname = dev.get_devname().unwrap();
@@ -860,6 +872,10 @@ mod test {
 
     #[test]
     fn test_node_symlink() {
+        if loop_device_unavailable() {
+            return;
+        }
+
         if let Err(e) = LoopDev::inner_process("/tmp/test_node_symlink", 1024 * 1024 * 10, |dev| {
             let dev = Rc::new(dev.shallow_clone().unwrap());
 
