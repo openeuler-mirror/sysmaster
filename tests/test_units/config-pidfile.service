@@ -1,0 +1,11 @@
+[Unit]
+Description=PIDFile config test
+
+[Service]
+Type=Forking
+ExecStart=/bin/echo 'test'
+PIDFile=/tmp/sysmaster-pidfile-test.pid
+
+
+[Install]
+WantedBy=dbus.service
