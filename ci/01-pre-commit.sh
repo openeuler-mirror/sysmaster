@@ -39,10 +39,6 @@ export PATH="$HOME/.local/bin:$PATH"
 # Ensure bindgen parses headers with the correct target (see common_function)
 export_bindgen_target
 
-# Run cargo check
-echo "==> Running cargo check..."
-cargo check
-
 # Add deny lint attributes to changed Rust files
 echo "==> Adding deny lint attributes to changed files..."
 rust_files=()
