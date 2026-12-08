@@ -181,6 +181,39 @@ impl std::fmt::Display for PageCode {
     }
 }
 
+/// judge whether a device-provided string is valid to be printed as a property:
+/// it must be non-empty and contain no control characters, so that it can
+/// never break the line-based key=value format consumed by the rule engine.
+/// Rust str is always valid utf8, so no extra utf8 validity check is needed.
+fn scsi_string_is_valid(s: &str) -> bool {
+    !s.is_empty() && !s.chars().any(|c| c.is_control())
+}
+
+/// convert device-provided bytes to a string while preserving byte length:
+/// well-formed utf8 sequences are kept as-is and each byte that breaks utf8
+/// well-formedness becomes a single '?' placeholder, so downstream code can
+/// keep slicing these strings at fixed byte offsets (device field widths)
+/// without ever hitting a char boundary panic.
+fn device_bytes_to_string(bytes: &[u8]) -> String {
+    let mut ret = String::with_capacity(bytes.len());
+    let mut rest = bytes;
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(valid) => {
+                ret.push_str(valid);
+                return ret;
+            }
+            Err(e) => {
+                let valid_up_to = e.valid_up_to();
+                ret.push_str(std::str::from_utf8(&rest[..valid_up_to]).unwrap_or(""));
+                let error_len = e.error_len().unwrap_or(rest.len() - valid_up_to);
+                ret.push_str(&"?".repeat(error_len));
+                rest = &rest[valid_up_to + error_len..];
+            }
+        }
+    }
+}
+
 #[allow(missing_docs)]
 #[derive(Default, Debug)]
 pub struct ScsiIdDevice {
@@ -841,9 +874,9 @@ fn scsi_std_inquiry(dev_scsi: &mut ScsiIdDevice, devname: &str) -> i32 {
 
     let tmp =
         unsafe { std::slice::from_raw_parts(buffer.as_mut_ptr() as *mut c_uchar, buffer.len()) };
-    dev_scsi.vendor = String::from_utf8(tmp[8..16].to_vec()).unwrap();
-    dev_scsi.model = String::from_utf8(tmp[16..32].to_vec()).unwrap();
-    dev_scsi.revision = String::from_utf8(tmp[32..36].to_vec()).unwrap();
+    dev_scsi.vendor = device_bytes_to_string(&tmp[8..16]);
+    dev_scsi.model = device_bytes_to_string(&tmp[16..32]);
+    dev_scsi.revision = device_bytes_to_string(&tmp[32..36]);
     dev_scsi.r#type = tmp[0] as u8 & 0x1f;
 
     0
@@ -1087,7 +1120,7 @@ fn do_scsi_page0_inquiry(
     }
 
     if (buffer[3] as i32) > (MODEL_LENGTH as i32)
-        && String::from_utf8(buffer[VENDOR_LENGTH..2 * VENDOR_LENGTH].to_vec()).unwrap()
+        && device_bytes_to_string(&buffer[VENDOR_LENGTH..2 * VENDOR_LENGTH])
             != dev_scsi.vendor[VENDOR_LENGTH..]
     {
         log::debug!("{}: invalid page0 data", dev_scsi.kernel);
@@ -1165,13 +1198,13 @@ fn do_scsi_page80_inquiry(
         if append_vendor_model(dev_scsi) < 0 {
             return 1;
         }
-        dev_scsi.serial += &String::from_utf8(buffer[4..len].to_vec()).unwrap();
+        dev_scsi.serial += &device_bytes_to_string(&buffer[4..len]);
     }
 
     if get_unit_serial_number {
-        dev_scsi.unit_serial_number = String::from_utf8(buffer[4..len].to_vec()).unwrap();
+        dev_scsi.unit_serial_number = device_bytes_to_string(&buffer[4..len]);
     } else {
-        dev_scsi.serial_short = String::from_utf8(buffer[4..len].to_vec()).unwrap();
+        dev_scsi.serial_short = device_bytes_to_string(&buffer[4..len]);
     }
 
     0
@@ -1267,7 +1300,7 @@ fn check_fill_0x83_id(
     if (page_83[0] as c_uchar & 0x0f) == SCSI_ID_ASCII {
         let range = 4..(4 + page_83[3]);
         dev_scsi.serial +=
-            &String::from_utf8(page_83[range.start as usize..range.end as usize].to_vec()).unwrap();
+            &device_bytes_to_string(&page_83[range.start as usize..range.end as usize]);
     } else {
         while i < (4 + page_83[3] as i32) {
             dev_scsi.serial += &format!("{:x}", (page_83[i as usize] as usize & 0xf0) >> 4);
@@ -1507,9 +1540,9 @@ fn scsi_id(maj_min_dev: &str) -> i32 {
                 println!("ID_SERIAL_SHORT={}", dev_scsi.serial_short);
             }
 
-            if !dev_scsi.wwn.is_empty() {
+            if scsi_string_is_valid(&dev_scsi.wwn) {
                 println!("ID_WWN=0x{}", dev_scsi.wwn);
-                if !dev_scsi.wwn_vendor_extension.is_empty() {
+                if scsi_string_is_valid(&dev_scsi.wwn_vendor_extension) {
                     println!(
                         "ID_WWN_VENDOR_EXTENSION=0x{}",
                         dev_scsi.wwn_vendor_extension
@@ -1523,11 +1556,11 @@ fn scsi_id(maj_min_dev: &str) -> i32 {
                 }
             }
 
-            if !dev_scsi.tgpt_group.is_empty() {
+            if scsi_string_is_valid(&dev_scsi.tgpt_group) {
                 println!("ID_TARGET_PORT={}", dev_scsi.tgpt_group);
             }
 
-            if !dev_scsi.unit_serial_number.is_empty() {
+            if scsi_string_is_valid(&dev_scsi.unit_serial_number) {
                 println!("ID_SCSI_SERIAL={}", dev_scsi.unit_serial_number);
             }
 
@@ -1574,4 +1607,88 @@ fn main() {
 
     let r = scsi_id(unsafe { &MAJ_MIN_DEV });
     exit(r);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_scsi_string_is_valid() {
+        // empty string is invalid
+        assert!(!scsi_string_is_valid(""));
+
+        // control characters are invalid
+        assert!(!scsi_string_is_valid("abc\ndef"));
+        assert!(!scsi_string_is_valid("abc\rdef"));
+        assert!(!scsi_string_is_valid("abc\tdef"));
+        assert!(!scsi_string_is_valid("abc\0def"));
+        assert!(!scsi_string_is_valid("abc\u{7f}def"));
+
+        // normal device strings are valid
+        assert!(scsi_string_is_valid("0x5000c50015da8b41"));
+        assert!(scsi_string_is_valid("VMware_Virtual_disk"));
+
+        // the utf8 replacement character is not a control character
+        assert!(scsi_string_is_valid("\u{FFFD}abc"));
+    }
+
+    #[test]
+    fn test_device_bytes_to_string_preserves_byte_length() {
+        // well-formed utf8 is kept as-is
+        assert_eq!(device_bytes_to_string(b""), "");
+        assert_eq!(device_bytes_to_string(b"VMware "), "VMware ");
+        assert_eq!(device_bytes_to_string("é".as_bytes()), "é");
+
+        // every invalid byte maps to exactly one single-byte placeholder
+        let s = device_bytes_to_string(b"AAAAAA\xff\xff");
+        assert_eq!(s, "AAAAAA??");
+        assert_eq!(s.len(), 8);
+
+        // a truncated multi-byte sequence is replaced byte for byte
+        let s = device_bytes_to_string(b"abc\xe2\x82");
+        assert_eq!(s, "abc??");
+        assert_eq!(s.len(), 5);
+
+        // the byte width never grows, whatever the device returns
+        let s = device_bytes_to_string(&[0xff; 8]);
+        assert_eq!(s, "????????");
+        assert_eq!(s.len(), 8);
+    }
+
+    #[test]
+    fn test_append_vendor_model_with_invalid_bytes() {
+        let mut dev = ScsiIdDevice {
+            vendor: device_bytes_to_string(b"AAAAAA\xff\xff"),
+            model: device_bytes_to_string(&[b'B'; 16]),
+            ..Default::default()
+        };
+        assert_eq!(
+            append_vendor_model(&mut dev),
+            (VENDOR_LENGTH + MODEL_LENGTH) as i32
+        );
+        assert_eq!(dev.serial, "AAAAAA??BBBBBBBBBBBBBBBB");
+    }
+
+    #[test]
+    fn test_check_fill_0x83_id_ascii_naa_with_invalid_bytes() {
+        let mut dev = ScsiIdDevice::default();
+        // designation descriptor with ascii code set, NAA id type and an
+        // identifier consisting of invalid bytes only
+        let mut page_83 = vec![0_u8; 24];
+        page_83[0] = 0x02;
+        page_83[1] = 0x03;
+        page_83[3] = 20;
+        page_83[4..24].fill(0xff);
+        let id_search = scsi_id_search_values {
+            id_type: SCSI_ID_NAA,
+            naa_type: SCSI_ID_NAA_DONT_CARE,
+            code_set: SCSI_ID_ASCII,
+        };
+        assert_eq!(check_fill_0x83_id(&mut dev, page_83, id_search, 64), 0);
+        // no panic: the 16-byte wide wwn and its extension are all placeholders
+        assert_eq!(dev.wwn, "????????????????");
+        assert_eq!(dev.wwn_vendor_extension, "????");
+        assert_eq!(dev.serial_short, "?".repeat(20));
+    }
 }
